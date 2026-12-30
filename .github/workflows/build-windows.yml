@@ -1,0 +1,60 @@
+name: Compilar y Publicar Instalador Windows (Aura 3D)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ejecutar pruebas unitarias
+        run: python -m unittest discover -s tests -v
+
+      - name: Instalar Pillow y PyInstaller y compilar AuraAsistente.exe
+        run: |
+          python -m pip install --upgrade pip pillow pyinstaller
+          python -m PyInstaller --clean --noconfirm AsistenteAura.spec
+
+      - name: Compilar instalador AuraAsistente_Setup.exe con Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\AsistenteAura_Setup.iss
+          Get-ChildItem dist
+
+      - name: Subir artefactos de compilación
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraAsistente-Windows
+          path: |
+            dist/AuraAsistente.exe
+            dist/AuraAsistente_Setup.exe
+
+      - name: Publicar Release con instalador descargable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v1.0.0"
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag dist\AuraAsistente_Setup.exe dist\AuraAsistente.exe --clobber
+          } else {
+            gh release create $tag dist\AuraAsistente_Setup.exe dist\AuraAsistente.exe `
+              --title "Aura 3D Pixar v1.0.0 — Instalador para Windows" `
+              --notes "Descarga **AuraAsistente_Setup.exe** para instalar Aura en Windows (con accesos directos e inicio automático), o **AuraAsistente.exe** para usarla directamente sin instalar."
+          }
